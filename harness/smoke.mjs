@@ -1,0 +1,25 @@
+import { createClient } from "@supabase/supabase-js";
+import fs from "node:fs";
+const U = "http://127.0.0.1:54321"; const keys = await (await fetch(U + "/__harness/keys")).json();
+const mk = (k) => createClient(U, k, { auth: { persistSession: false } });
+const a = mk(keys.anon), b = mk(keys.anon), svc = mk(keys.service);
+let fail = 0; const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fail++; };
+const sa = await a.auth.signUp({ email: "a@x.test", password: "pw-aaaaaa", options: { data: { full_name: "Alice" } } });
+const sb = await b.auth.signUp({ email: "b@x.test", password: "pw-bbbbbb" });
+ok(!!sa.data.session && !!sb.data.session, "signUp returns sessions (harness auto-confirm)");
+const prof = await a.from("profiles").select("*"); ok(prof.data?.length === 1 && prof.data[0].id === sa.data.user.id, "handle_new_user trigger created only own profile visible to A: " + JSON.stringify(prof.error));
+const bal = await a.from("credit_balances").select("*"); ok(bal.data?.length === 1, "A sees own credit balance");
+const p = await a.from("projects").insert({ user_id: sa.data.user.id, title: "P", kind: "auto_clipper" }).select().single(); ok(!p.error, "A creates project " + (p.error?.message ?? ""));
+ok((await b.from("projects").select("*")).data.length === 0, "B cannot list A's project");
+const upd = await b.from("projects").update({ title: "hacked" }).eq("id", p.data.id).select(); ok(upd.data?.length === 0, "B cannot update A's project");
+ok((await b.from("projects").insert({ user_id: sa.data.user.id, title: "x", kind: "auto_clipper" })).error, "B cannot insert project as A");
+ok((await a.from("credit_balances").update({ credits: 99999 }).eq("user_id", sa.data.user.id)).error, "A cannot edit own credits");
+// storage
+const buf = Buffer.from("hello video"); const path = `${sa.data.user.id}/uploads/t.mp4`;
+const up = await a.storage.from("videos").upload(path, buf, { contentType: "video/mp4" }); ok(!up.error, "A uploads own path " + (up.error?.message ?? ""));
+ok((await b.storage.from("videos").upload(`${sa.data.user.id}/uploads/evil.mp4`, buf, { contentType: "video/mp4" })).error, "B cannot upload into A's folder");
+ok((await b.storage.from("videos").createSignedUrl(path, 60)).error, "B cannot sign A's object");
+const su = await a.storage.from("videos").createSignedUrl(path, 60); ok(!su.error, "A signs own object");
+ok((await (await fetch(su.data.signedUrl)).text()) === "hello video", "signed URL downloads bytes");
+ok((await svc.storage.from("videos").createSignedUrl(path, 60)).data?.signedUrl, "service signs any");
+console.log(fail ? `${fail} FAILED` : "SMOKE OK"); process.exit(fail ? 1 : 0);

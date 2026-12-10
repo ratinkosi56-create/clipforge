@@ -1,0 +1,1 @@
+{"name":"clipforge-harness","private":true,"type":"module","description":"Local stand-ins for Supabase REST/auth/storage and OpenAI, for integration tests only. NOT part of the product.","dependencies":{"@tus/file-store":"^2.1.2","@tus/server":"^2.4.7","pg":"^8.23.1"}}
